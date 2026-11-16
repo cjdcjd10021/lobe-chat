@@ -1,7 +1,53 @@
 import { AIChatModelCard } from '../types/aiModel';
 
+// https://api-docs.deepseek.com/api/list-models/
+const deepseekFlashModel: AIChatModelCard = {
+  abilities: {
+    functionCall: true,
+    reasoning: true,
+    vision: true,
+  },
+  contextWindowTokens: 1_048_576,
+  description: 'DeepSeek Flash supports text and image input with a 1M-token context window.',
+  displayName: 'DeepSeek Flash',
+  enabled: true,
+  id: 'deepseek-flash',
+  maxOutput: 393_216,
+  type: 'chat',
+};
+
 // https://api-docs.deepseek.com/zh-cn/quick_start/pricing
 const deepseekChatModels: AIChatModelCard[] = [
+  deepseekFlashModel,
+  {
+    abilities: {
+      functionCall: true,
+      reasoning: true,
+      vision: false,
+    },
+    contextWindowTokens: 1_048_576,
+    description:
+      'DeepSeek V4 Pro supports text input and reasoning. It does not support image input.',
+    displayName: 'DeepSeek V4 Pro',
+    enabled: true,
+    id: 'deepseek-v4-pro',
+    maxOutput: 393_216,
+    type: 'chat',
+  },
+  // The official API routes these retired model IDs to the current Flash model.
+  // https://api-docs.deepseek.com/updates/
+  {
+    ...deepseekFlashModel,
+    displayName: 'DeepSeek V4 Flash (legacy alias)',
+    enabled: false,
+    id: 'deepseek-v4-flash',
+  },
+  {
+    ...deepseekFlashModel,
+    displayName: 'DeepSeek V4 Flash Vision Exp (legacy alias)',
+    enabled: false,
+    id: 'deepseek-v4-flash-vision-exp',
+  },
   {
     abilities: {
       functionCall: true,

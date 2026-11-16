@@ -46,6 +46,62 @@ describe('S3StaticFileImpl', () => {
   });
 
   describe('getFullFileUrl', () => {
+    it.each([false, true])(
+      'should sign R2 API URLs even with public-read enabled (path style: %s)',
+      async (pathStyle) => {
+        const previousDomain = config.S3_PUBLIC_DOMAIN;
+        const previousPathStyle = config.S3_ENABLE_PATH_STYLE;
+        config.S3_PUBLIC_DOMAIN = 'https://account.r2.cloudflarestorage.com';
+        config.S3_ENABLE_PATH_STYLE = pathStyle;
+        config.S3_SET_ACL = true;
+
+        try {
+          const key = 'files/498565/image.png';
+          const result = await fileService.getFullFileUrl(key, 600);
+
+          expect(result).toBe('https://presigned.example.com/test.jpg');
+          expect(fileService['s3'].createPreSignedUrlForPreview).toHaveBeenCalledWith(key, 600);
+        } finally {
+          config.S3_PUBLIC_DOMAIN = previousDomain;
+          config.S3_ENABLE_PATH_STYLE = previousPathStyle;
+        }
+      },
+    );
+
+    it('should replace a legacy unsigned R2 URL with a fresh signed URL', async () => {
+      const previousDomain = config.S3_PUBLIC_DOMAIN;
+      config.S3_PUBLIC_DOMAIN = 'https://account.r2.cloudflarestorage.com';
+      config.S3_SET_ACL = true;
+
+      try {
+        const result = await fileService.getFullFileUrl(
+          'https://account.r2.cloudflarestorage.com/files/498565/image.png',
+        );
+
+        expect(result).toBe('https://presigned.example.com/test.jpg');
+        expect(fileService['s3'].createPreSignedUrlForPreview).toHaveBeenCalledWith(
+          'files/498565/image.png',
+          undefined,
+        );
+      } finally {
+        config.S3_PUBLIC_DOMAIN = previousDomain;
+      }
+    });
+
+    it('should retain public R2 development URLs', async () => {
+      const previousDomain = config.S3_PUBLIC_DOMAIN;
+      config.S3_PUBLIC_DOMAIN = 'https://pub-example.r2.dev';
+
+      try {
+        expect(await fileService.getFullFileUrl('files/image.png')).toBe(
+          'https://pub-example.r2.dev/files/image.png',
+        );
+        expect(fileService['s3'].createPreSignedUrlForPreview).not.toHaveBeenCalled();
+      } finally {
+        config.S3_PUBLIC_DOMAIN = previousDomain;
+      }
+    });
+
     it('should return empty string for null or undefined input', async () => {
       expect(await fileService.getFullFileUrl(null)).toBe('');
       expect(await fileService.getFullFileUrl(undefined)).toBe('');

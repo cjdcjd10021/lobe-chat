@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { ModelProvider } from 'model-bank';
+import { ModelProvider, deepseek } from 'model-bank';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { testProvider } from '../../providerTestUtils';
@@ -21,6 +21,19 @@ testProvider({
 
 describe('LobeDeepSeekAI - custom features', () => {
   describe('chatCompletion.handlePayload', () => {
+    it('should preserve Flash image content in the API payload', () => {
+      const content = [
+        { type: 'text', text: 'Describe this image.' },
+        { type: 'image_url', image_url: { url: 'data:image/png;base64,test-image' } },
+      ];
+      const result = params.chatCompletion.handlePayload({
+        messages: [{ role: 'user', content }],
+        model: 'deepseek-flash',
+      } as any);
+
+      expect(result.messages[0].content).toEqual(content);
+    });
+
     it('should transform reasoning object to reasoning_content string', () => {
       const payload = {
         messages: [
@@ -137,6 +150,67 @@ describe('LobeDeepSeekAI - custom features', () => {
 
     beforeEach(() => {
       vi.clearAllMocks();
+    });
+
+    it.each(['deepseek-flash', 'deepseek-v4-flash', 'deepseek-v4-flash-vision-exp'])(
+      'should enable image input for %s even when the API only returns an ID',
+      async (id) => {
+        mockClient.models.list.mockResolvedValue({ data: [{ id }] });
+
+        const [model] = await params.models({ client: mockClient as any });
+
+        expect(model).toMatchObject({ id, vision: true, functionCall: true, reasoning: true });
+        expect(deepseek.find((model) => model.id === id)?.abilities?.vision).toBe(true);
+      },
+    );
+
+    it('should keep V4 Pro text-only', async () => {
+      mockClient.models.list.mockResolvedValue({ data: [{ id: 'deepseek-v4-pro' }] });
+
+      const [model] = await params.models({ client: mockClient as any });
+
+      expect(model).toMatchObject({
+        id: 'deepseek-v4-pro',
+        vision: false,
+        functionCall: true,
+        reasoning: true,
+      });
+      expect(deepseek.find((model) => model.id === 'deepseek-v4-pro')?.abilities?.vision).toBe(
+        false,
+      );
+    });
+
+    it('should read image support and model limits from API metadata', async () => {
+      mockClient.models.list.mockResolvedValue({
+        data: [
+          {
+            id: 'deepseek-future-model',
+            name: 'DeepSeek Future Model',
+            input_modalities: ['text', 'image'],
+            context_window: 1_048_576,
+            max_output_tokens: 393_216,
+          },
+        ],
+      });
+
+      const [model] = await params.models({ client: mockClient as any });
+
+      expect(model).toMatchObject({
+        displayName: 'DeepSeek Future Model',
+        vision: true,
+        contextWindowTokens: 1_048_576,
+        maxOutput: 393_216,
+      });
+    });
+
+    it('should respect explicit text-only API metadata over the built-in Flash capability', async () => {
+      mockClient.models.list.mockResolvedValue({
+        data: [{ id: 'deepseek-flash', input_modalities: ['text'] }],
+      });
+
+      const [model] = await params.models({ client: mockClient as any });
+
+      expect(model.vision).toBe(false);
     });
 
     it('should fetch and process models successfully', async () => {

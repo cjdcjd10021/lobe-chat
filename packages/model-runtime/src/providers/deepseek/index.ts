@@ -7,7 +7,11 @@ import {
 import { MODEL_LIST_CONFIGS, processModelList } from '../../utils/modelParse';
 
 export interface DeepSeekModelCard {
+  context_window?: number;
   id: string;
+  input_modalities?: string[];
+  max_output_tokens?: number;
+  name?: string;
 }
 
 export const params = {
@@ -48,7 +52,21 @@ export const params = {
     const modelsPage = (await client.models.list()) as any;
     const modelList: DeepSeekModelCard[] = modelsPage.data;
 
-    return processModelList(modelList, MODEL_LIST_CONFIGS.deepseek, 'deepseek');
+    // Prefer the API's capabilities over local defaults, including explicit text-only input.
+    // Older endpoints may only return IDs; processModelList falls back to the model bank.
+    return processModelList(
+      modelList.map((model) => ({
+        ...model,
+        ...(model.context_window !== undefined && { contextWindowTokens: model.context_window }),
+        ...(model.name !== undefined && { displayName: model.name }),
+        ...(model.max_output_tokens !== undefined && { maxOutput: model.max_output_tokens }),
+        ...(model.input_modalities !== undefined && {
+          vision: model.input_modalities.includes('image'),
+        }),
+      })),
+      MODEL_LIST_CONFIGS.deepseek,
+      'deepseek',
+    );
   },
   provider: ModelProvider.DeepSeek,
 } satisfies OpenAICompatibleFactoryOptions;

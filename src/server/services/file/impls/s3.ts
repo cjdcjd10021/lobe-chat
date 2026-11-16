@@ -65,8 +65,14 @@ export class S3StaticFileImpl implements FileServiceImpl {
       key = extractedKey;
     }
 
-    // If bucket is not set public read, the preview address needs to be regenerated each time
-    if (!fileEnv.S3_SET_ACL) {
+    // R2's S3 API domain always requires authentication, even when public-read is configured.
+    // Public R2 access uses a custom domain or r2.dev, not r2.cloudflarestorage.com.
+    const isR2ApiDomain =
+      fileEnv.S3_PUBLIC_DOMAIN &&
+      new URL(fileEnv.S3_PUBLIC_DOMAIN).hostname.endsWith('.r2.cloudflarestorage.com');
+
+    // Refresh signed URLs for private storage and misconfigured R2 public domains.
+    if (!fileEnv.S3_SET_ACL || isR2ApiDomain) {
       return await this.createPreSignedUrlForPreview(key, expiresIn);
     }
 
