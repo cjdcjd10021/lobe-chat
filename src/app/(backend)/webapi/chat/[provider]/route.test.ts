@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { LobeRuntimeAI, ModelRuntime } from '@lobechat/model-runtime';
+import * as safeFetch from '@lobechat/ssrf-safe-fetch';
 import { ChatErrorType } from '@lobechat/types';
 import { getXorPayload } from '@lobechat/utils/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -54,6 +55,7 @@ beforeEach(() => {
 afterEach(() => {
   // 清除模拟调用历史
   vi.clearAllMocks();
+  vi.restoreAllMocks();
 });
 
 describe('POST handler', () => {
@@ -123,6 +125,99 @@ describe('POST handler', () => {
   });
 
   describe('chat', () => {
+    it.each(['deepseek-flash', 'deepseek-v4-flash', 'deepseek-v4-flash-vision-exp'])(
+      'sends image bytes to the DeepSeek runtime for %s',
+      async (model) => {
+        vi.mocked(getXorPayload).mockReturnValueOnce({ userId: 'abc' });
+        const bytes = new Uint8Array([137, 80, 78, 71]);
+        vi.spyOn(safeFetch, 'ssrfSafeFetch').mockResolvedValue(
+          new Response(bytes, { headers: { 'content-type': 'image/png' } }),
+        );
+        const mockRuntime: LobeRuntimeAI = {
+          baseURL: 'https://api.deepseek.com/v1',
+          chat: vi.fn().mockResolvedValue(new Response('ok')),
+        };
+        vi.mocked(initModelRuntimeFromDB).mockResolvedValue(new ModelRuntime(mockRuntime));
+        const payload = {
+          messages: [
+            {
+              content: [
+                { image_url: { url: 'https://storage.example.com/image.png' }, type: 'image_url' },
+              ],
+              role: 'user',
+            },
+          ],
+          model,
+        };
+        const imageRequest = new Request('https://test.com', {
+          body: JSON.stringify(payload),
+          headers: { [LOBE_CHAT_AUTH_HEADER]: 'Bearer some-valid-token' },
+          method: 'POST',
+        });
+
+        const response = await POST(imageRequest, {
+          params: Promise.resolve({ provider: 'deepseek' }),
+        });
+
+        expect(response.status).toBe(200);
+        expect(mockRuntime.chat).toHaveBeenCalledWith(
+          {
+            ...payload,
+            messages: [
+              {
+                content: [
+                  {
+                    image_url: {
+                      url: `data:image/png;base64,${Buffer.from(bytes).toString('base64')}`,
+                    },
+                    type: 'image_url',
+                  },
+                ],
+                role: 'user',
+              },
+            ],
+          },
+          expect.anything(),
+        );
+      },
+    );
+
+    it('returns an actionable image error without calling DeepSeek when downloading fails', async () => {
+      vi.mocked(getXorPayload).mockReturnValueOnce({ userId: 'abc' });
+      vi.spyOn(safeFetch, 'ssrfSafeFetch').mockResolvedValue(new Response(null, { status: 403 }));
+      const mockRuntime: LobeRuntimeAI = { baseURL: 'abc', chat: vi.fn() };
+      vi.mocked(initModelRuntimeFromDB).mockResolvedValue(new ModelRuntime(mockRuntime));
+      const imageRequest = new Request('https://test.com', {
+        body: JSON.stringify({
+          messages: [
+            {
+              content: [
+                { image_url: { url: 'https://storage.example.com/image.png' }, type: 'image_url' },
+              ],
+              role: 'user',
+            },
+          ],
+          model: 'deepseek-flash',
+        }),
+        headers: { [LOBE_CHAT_AUTH_HEADER]: 'Bearer some-valid-token' },
+        method: 'POST',
+      });
+
+      const response = await POST(imageRequest, {
+        params: Promise.resolve({ provider: 'deepseek' }),
+      });
+
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({
+        body: {
+          error: { code: 'image_download_failed', message: expect.stringContaining('HTTP 403') },
+          provider: 'deepseek',
+        },
+        errorType: 400,
+      });
+      expect(mockRuntime.chat).not.toHaveBeenCalled();
+    });
+
     it('should correctly handle chat completion with valid payload', async () => {
       vi.mocked(getXorPayload).mockReturnValueOnce({
         apiKey: 'test-api-key',

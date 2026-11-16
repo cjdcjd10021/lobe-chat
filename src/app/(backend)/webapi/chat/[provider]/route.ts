@@ -12,6 +12,7 @@ import { type ChatStreamPayload } from '@/types/openai/chat';
 import { createErrorResponse } from '@/utils/errorResponse';
 import { getTracePayload } from '@/utils/trace';
 
+import { inlineDeepSeekImages } from './deepseekImages';
 import { inlineImageUrls } from './inlineImages';
 
 // If user don't use fluid compute, will build  failed
@@ -40,6 +41,11 @@ export const POST = checkAuth(
       // Kimi Code only accepts base64-encoded images, inline remote URLs first
       if (provider === 'kimi' && data.messages) {
         data.messages = await inlineImageUrls(data.messages, new FileService(serverDB, userId));
+      }
+
+      // DeepSeek can fail to download valid signed R2 URLs. Send the image bytes instead.
+      if (provider === 'deepseek' && data.messages) {
+        data.messages = await inlineDeepSeekImages(data.messages, req.signal);
       }
 
       const tracePayload = getTracePayload(req);
