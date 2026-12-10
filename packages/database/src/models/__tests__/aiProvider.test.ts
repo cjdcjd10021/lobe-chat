@@ -204,6 +204,42 @@ describe('AiProviderModel', () => {
   });
 
   describe('updateConfig', () => {
+    it('keeps the stored vault when only the connection test model changes', async () => {
+      await serverDB
+        .insert(aiProviders)
+        .values({ id: 'kimi', keyVaults: 'existing-ciphertext', userId });
+      const encrypt = vi.fn().mockResolvedValue('replacement-ciphertext');
+
+      await aiProviderModel.updateConfig('kimi', { checkModel: 'k3.1-pro' }, encrypt);
+
+      expect(await aiProviderModel.findById('kimi')).toMatchObject({
+        checkModel: 'k3.1-pro',
+        keyVaults: 'existing-ciphertext',
+      });
+      expect(encrypt).not.toHaveBeenCalled();
+    });
+
+    it('still saves an explicitly cleared vault', async () => {
+      await serverDB
+        .insert(aiProviders)
+        .values({ id: 'kimi', keyVaults: 'existing-ciphertext', userId });
+      const encrypt = vi.fn().mockResolvedValue('empty-vault-ciphertext');
+
+      await aiProviderModel.updateConfig('kimi', { keyVaults: {} }, encrypt);
+
+      expect(encrypt).toHaveBeenCalledWith('{}');
+      expect((await aiProviderModel.findById('kimi'))?.keyVaults).toBe('empty-vault-ciphertext');
+    });
+
+    it('ignores an empty patch without creating a provider or calling the encryptor', async () => {
+      const encrypt = vi.fn().mockResolvedValue('replacement-ciphertext');
+
+      await aiProviderModel.updateConfig('kimi', { keyVaults: undefined }, encrypt);
+
+      expect(await aiProviderModel.findById('kimi')).toBeUndefined();
+      expect(encrypt).not.toHaveBeenCalled();
+    });
+
     it('should update provider config with encryption', async () => {
       const providerId = 'aihubmix';
       await serverDB.insert(aiProviders).values({

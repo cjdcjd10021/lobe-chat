@@ -115,14 +115,14 @@ export class AiProviderModel {
     // eslint-disable-next-line unicorn/consistent-function-scoping
     const defaultSerialize = (s: string) => s;
     const encrypt = encryptor ?? defaultSerialize;
-    const keyVaults = await encrypt(JSON.stringify(value.keyVaults));
-
     const commonFields = {
       checkModel: value.checkModel,
       config: value.config,
       fetchOnClient: value.fetchOnClient,
-      keyVaults,
+      keyVaults:
+        value.keyVaults === undefined ? undefined : await encrypt(JSON.stringify(value.keyVaults)),
     };
+    if (Object.values(commonFields).every((field) => field === undefined)) return;
 
     return this.db
       .insert(aiProviders)
