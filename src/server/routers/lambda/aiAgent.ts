@@ -371,6 +371,7 @@ export const aiAgentRouter = router({
       // Create operation using AgentRuntimeService
       const result = await ctx.agentRuntimeService.createOperation({
         agentConfig,
+        attachmentUserId: ctx.userId,
         appContext: {
           agentId,
           threadId,
@@ -420,6 +421,7 @@ export const aiAgentRouter = router({
       return await ctx.aiAgentService.execAgent({
         agentId,
         appContext,
+        attachmentUserId: ctx.userId,
         autoStart,
         existingMessageIds,
         prompt,
@@ -467,6 +469,7 @@ export const aiAgentRouter = router({
         const result = await ctx.aiAgentService.execAgent({
           agentId,
           appContext,
+          attachmentUserId: ctx.userId,
           autoStart,
           existingMessageIds,
           prompt,

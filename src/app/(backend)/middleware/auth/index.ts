@@ -25,6 +25,7 @@ export type RequestHandler = (
   options: RequestOptions & {
     jwtPayload: ClientSecretPayload;
     serverDB: LobeChatDatabase;
+    verifiedUserId?: string;
     userId: string;
   },
 ) => Promise<Response>;
@@ -51,6 +52,7 @@ export const checkAuth =
     }
 
     let jwtPayload: ClientSecretPayload;
+    let verifiedUserId: string | undefined;
 
     try {
       // get Authorization from header
@@ -63,6 +65,7 @@ export const checkAuth =
       });
 
       const betterAuthAuthorized = !!session?.user?.id;
+      verifiedUserId = session?.user?.id;
 
       if (!authorization) throw AgentRuntimeError.createError(ChatErrorType.Unauthorized);
 
@@ -72,6 +75,7 @@ export const checkAuth =
       let isUseOidcAuth = false;
       if (!!oidcAuthorization) {
         const oidc = await validateOIDCJWT(oidcAuthorization);
+        verifiedUserId = oidc.userId;
 
         isUseOidcAuth = true;
 
@@ -119,7 +123,7 @@ export const checkAuth =
     const extractedContext = extractTraceContext(req.headers);
 
     const res = await otContext.with(extractedContext, () =>
-      handler(clonedReq, { ...options, jwtPayload, serverDB, userId }),
+      handler(clonedReq, { ...options, jwtPayload, serverDB, userId, verifiedUserId }),
     );
 
     // Only inject trace headers when the handler returns a Response

@@ -2,7 +2,8 @@ import debug from 'debug';
 import path from 'node:path';
 
 import type { DocumentPage, FileLoaderInterface } from '../../types';
-import { type ExtractedFile, extractFiles, parseString } from '../../utils/parser-utils';
+import { extractFiles, parseString } from '../../utils/parser-utils';
+import { orderedPptxSlides } from './images';
 
 const log = debug('file-loaders:pptx');
 
@@ -28,14 +29,20 @@ export class PptxLoader implements FileLoaderInterface {
 
     try {
       // --- File Extraction Step ---
-      const slidesRegex = /ppt\/slides\/slide\d+\.xml/g;
-      const slideNumberRegex = /slide(\d+)\.xml/;
-
-      log('Extracting slide XML files from PPTX');
-      // Extract only slide XML files
-      const slideFiles: ExtractedFile[] = await extractFiles(filePath, (fileName) =>
-        slidesRegex.test(fileName),
+      const slidesRegex = /^ppt\/slides\/slide\d+\.xml$/;
+      const parts = await extractFiles(
+        filePath,
+        (name) =>
+          slidesRegex.test(name) ||
+          name === 'ppt/presentation.xml' ||
+          name === 'ppt/_rels/presentation.xml.rels',
       );
+      const entries = new Map(parts.map((part) => [part.path, part]));
+      const slideFiles = orderedPptxSlides(
+        [...entries.keys()].filter((name) => slidesRegex.test(name)),
+        entries.get('ppt/presentation.xml')?.content,
+        entries.get('ppt/_rels/presentation.xml.rels')?.content,
+      ).map((name) => entries.get(name)!);
       log('Extracted slide files:', slideFiles.length);
 
       // --- Validation Step ---
@@ -49,18 +56,6 @@ export class PptxLoader implements FileLoaderInterface {
           ),
         ];
       }
-
-      // --- Sorting Step ---
-      log('Sorting slide files by slide number');
-      // Sort files based on the slide number extracted from the path
-      slideFiles.sort((a, b) => {
-        const matchA = a.path.match(slideNumberRegex);
-        const matchB = b.path.match(slideNumberRegex);
-        const numA = matchA ? parseInt(matchA[1], 10) : Infinity;
-        const numB = matchB ? parseInt(matchB[1], 10) : Infinity;
-        return numA - numB;
-      });
-      log('Slide files sorted');
 
       // --- Page Creation Step ---
       log('Creating document pages from slide files');
@@ -83,8 +78,7 @@ export class PptxLoader implements FileLoaderInterface {
               .join('\n'); // Join paragraphs with newline
 
             const lines = slideText.split('\n');
-            const slideNumberMatch = slideFile.path.match(slideNumberRegex);
-            const slideNumber = slideNumberMatch ? parseInt(slideNumberMatch[1], 10) : index + 1; // Fallback to index if regex fails
+            const slideNumber = index + 1;
             log(
               `Slide ${index + 1} text extracted, lines: ${lines.length}, characters: ${slideText.length}`,
             );

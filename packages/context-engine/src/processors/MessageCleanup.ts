@@ -12,8 +12,12 @@ const log = debug('context-engine:processor:MessageCleanupProcessor');
 export class MessageCleanupProcessor extends BaseProcessor {
   readonly name = 'MessageCleanupProcessor';
 
-  constructor(options: ProcessorOptions = {}) {
-    super(options);
+  constructor(
+    private readonly config: ProcessorOptions & {
+      pptxIdsByMessage?: ReadonlyMap<string, string[]>;
+    } = {},
+  ) {
+    super(config);
   }
 
   protected async doProcess(context: PipelineContext): Promise<PipelineContext> {
@@ -55,7 +59,9 @@ export class MessageCleanupProcessor extends BaseProcessor {
       }
 
       case 'user': {
+        const attachedPptxIds = this.config.pptxIdsByMessage?.get(message.id);
         return {
+          ...(attachedPptxIds && { attachedPptxIds }),
           content: message.content,
           role: message.role,
         };

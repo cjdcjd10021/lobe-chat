@@ -254,6 +254,7 @@ export class AgentRuntimeService {
           modelRuntimeConfig,
           userId,
           ...appContext,
+          attachmentUserId: params.attachmentUserId,
         },
         // modelRuntimeConfig at state level for executor fallback
         modelRuntimeConfig,
@@ -847,6 +848,7 @@ export class AgentRuntimeService {
 
     // Create streaming executor context
     const executorContext: RuntimeExecutorContext = {
+      attachmentUserId: metadata?.attachmentUserId === this.userId ? this.userId : undefined,
       messageModel: this.messageModel,
       operationId,
       serverDB: this.serverDB,

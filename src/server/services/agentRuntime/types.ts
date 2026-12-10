@@ -70,6 +70,8 @@ export interface AgentExecutionResult {
 }
 
 export interface OperationCreationParams {
+  /** Set only by a user-authenticated entry point for private attachment resolution. */
+  attachmentUserId?: string;
   agentConfig?: any;
   appContext: {
     agentId?: string;

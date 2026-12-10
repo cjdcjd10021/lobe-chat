@@ -71,6 +71,51 @@ describe('MessagesEngine', () => {
   });
 
   describe('process', () => {
+    it.each([
+      ['kimi', 'k3.1-pro', true, true],
+      ['kimi', 'k3.1-pro-highspeed', true, true],
+      ['kimi', 'k3.1-pro', false, false],
+      ['kimi', 'k3', true, false],
+      ['openai', 'k3.1-pro', true, false],
+    ] as const)(
+      'keeps attached slides on the correct user turn for %s/%s with vision=%s',
+      async (provider, model, vision, expected) => {
+        const [user, assistant] = createBasicMessages();
+        const deck = {
+          fileType: 'application/octet-stream',
+          id: 'deck',
+          name: 'Slides.PPTX',
+          size: 100,
+          url: 'presentation',
+        };
+        const messages: UIChatMessage[] = [
+          { ...user, content: 'Text mentioning fake.pptx' },
+          { ...assistant, fileList: [deck] },
+          {
+            ...user,
+            id: 'last-user',
+            fileList: [deck, { ...deck, name: 'notes.txt', id: 'notes' }, deck],
+          },
+        ];
+        const result = await new MessagesEngine(
+          createBasicParams({
+            capabilities: { isCanUseVision: () => vision },
+            messages,
+            model,
+            provider,
+            systemRole: 'Agent',
+          }),
+        ).process();
+
+        expect(result.messages.map((message) => message.attachedPptxIds)).toEqual([
+          undefined,
+          undefined,
+          undefined,
+          expected ? ['deck'] : undefined,
+        ]);
+      },
+    );
+
     it('should process messages and return result with stats', async () => {
       const params = createBasicParams();
       const engine = new MessagesEngine(params);

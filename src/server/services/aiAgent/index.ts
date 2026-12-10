@@ -62,6 +62,7 @@ function formatErrorForMetadata(error: unknown): Record<string, any> | undefined
  * This extends the public ExecAgentParams with server-side only options
  */
 interface InternalExecAgentParams extends ExecAgentParams {
+  attachmentUserId?: string;
   /** Cron job ID that triggered this execution (if trigger is 'cron') */
   cronJobId?: string;
   /** Step lifecycle callbacks for operation tracking (server-side only) */
@@ -400,6 +401,7 @@ export class AiAgentService {
     try {
       const result = await this.agentRuntimeService.createOperation({
         agentConfig,
+        attachmentUserId: params.attachmentUserId,
         appContext: {
           agentId: resolvedAgentId,
           groupId: appContext?.groupId,

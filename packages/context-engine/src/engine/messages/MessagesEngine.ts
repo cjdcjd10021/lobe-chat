@@ -1,4 +1,5 @@
 /* eslint-disable sort-keys-fix/sort-keys-fix */
+import { getAttachedPptxIds, isKimiPptxModel } from '@lobechat/utils/kimiPptx';
 import debug from 'debug';
 
 import type { OpenAIChatMessage } from '@/types/index';
@@ -142,6 +143,14 @@ export class MessagesEngine {
     // GTD is enabled if gtd.enabled is true and either plan or todos is provided
     const isGTDPlanEnabled = gtd?.enabled && gtd?.plan;
     const isGTDTodoEnabled = gtd?.enabled && gtd?.todos;
+    const pptxIdsByMessage = new Map<string, string[]>();
+    if (isKimiPptxModel(provider, model) && capabilities?.isCanUseVision?.(model, provider)) {
+      for (const message of this.params.messages) {
+        if (message.role !== 'user' || !message.id || !message.fileList?.length) continue;
+        const ids = getAttachedPptxIds(message.fileList);
+        if (ids.length > 0) pptxIdsByMessage.set(message.id, ids);
+      }
+    }
 
     return [
       // =============================================
@@ -321,7 +330,7 @@ export class MessagesEngine {
       new ToolMessageReorder(),
 
       // 25. Message cleanup (final step, keep only necessary fields)
-      new MessageCleanupProcessor(),
+      new MessageCleanupProcessor({ pptxIdsByMessage }),
     ];
   }
 }

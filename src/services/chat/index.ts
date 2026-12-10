@@ -16,6 +16,7 @@ import {
   TraceTagMap,
   type UIChatMessage,
 } from '@lobechat/types';
+import { stripPptxAttachmentIds } from '@lobechat/utils/kimiPptx';
 import {
   type PluginRequestPayload,
   createHeadersWithPluginSettings,
@@ -372,6 +373,7 @@ class ChatService {
     let fetcher: typeof fetch | undefined = undefined;
 
     if (enableFetchOnClient) {
+      if (payload.messages) payload.messages = payload.messages.map(stripPptxAttachmentIds);
       /**
        * Notes:
        * 1. Browser agent runtime will skip auth check if a key and endpoint provided by

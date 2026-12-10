@@ -28,16 +28,24 @@ export interface ExtractedFile {
  * @param {(fileName: string) => boolean} filterFn A function that receives the entry file name and returns true if the file should be extracted.
  * @returns {Promise<ExtractedFile[]>} Resolves to an array of object containing file path and content.
  */
-export function extractFiles(
+export async function extractFiles(
   zipInput: Buffer | string,
   filterFn: (fileName: string) => boolean,
 ): Promise<ExtractedFile[]> {
+  const parts = await readZipParts(zipInput, filterFn);
+  return [...parts].map(([path, bytes]) => ({ content: bytes.toString('utf8'), path }));
+}
+
+export function readZipParts(
+  zipInput: Buffer | string,
+  filterFn: (fileName: string, size: number) => boolean,
+): Promise<Map<string, Buffer>> {
   return new Promise((resolve, reject) => {
     /** Processes zip file and resolves with the path of file and their content.
      * @param {yauzl.ZipFile} zipfile
      */
     const processZipfile = (zipfile: yauzl.ZipFile) => {
-      const extractedFiles: ExtractedFile[] = [];
+      const extractedFiles = new Map<string, Buffer>();
       zipfile.readEntry(); // Start reading entries
 
       zipfile.on('entry', (entry: yauzl.Entry) => {
@@ -48,7 +56,14 @@ export function extractFiles(
         }
 
         // Use the filter function to determine if the file should be extracted
-        if (filterFn(entry.fileName)) {
+        let selected: boolean;
+        try {
+          selected = filterFn(entry.fileName, entry.uncompressedSize);
+        } catch (error) {
+          zipfile.close();
+          return reject(error);
+        }
+        if (selected) {
           zipfile.openReadStream(entry, (err, readStream) => {
             if (err) {
               zipfile.close(); // Ensure zipfile is closed on error
@@ -61,11 +76,8 @@ export function extractFiles(
 
             // Use concat-stream to collect the data into a single Buffer
             readStream.pipe(
-              concat((data) => {
-                extractedFiles.push({
-                  content: data.toString('utf8'),
-                  path: entry.fileName, // Specify encoding
-                });
+              concat({ encoding: 'buffer' }, (data) => {
+                extractedFiles.set(entry.fileName, data);
                 zipfile.readEntry(); // Continue reading entries
               }),
             );

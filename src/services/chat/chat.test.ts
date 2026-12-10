@@ -14,6 +14,7 @@ import { agentSelectors, chatConfigByIdSelectors } from '@/store/agent/selectors
 import { aiModelSelectors } from '@/store/aiInfra';
 import { useToolStore } from '@/store/tool';
 
+import * as chatHelpers from './helper';
 import { chatService } from './index';
 import type { ResolvedAgentConfig } from './mecha';
 
@@ -1182,6 +1183,26 @@ describe('ChatService', () => {
       mockFetchSSE = vi.fn().mockResolvedValue(new Response('mock response'));
       vi.mocked(fetchSSE).mockImplementation(mockFetchSSE);
     });
+
+    it.each([true, false])(
+      'sends slide references only to the server (fetch on client: %s)',
+      async (clientFetch) => {
+        vi.spyOn(chatHelpers, 'isEnableFetchOnClient').mockReturnValue(clientFetch);
+        const message = { attachedPptxIds: ['deck'], content: 'read', role: 'user' as const };
+
+        await chatService.getChatCompletion({
+          messages: [message],
+          model: 'k3.1-pro',
+          provider: 'kimi',
+        });
+
+        const request = mockFetchSSE.mock.calls.at(-1)[1];
+        expect(JSON.parse(request.body).messages).toEqual([
+          clientFetch ? { role: 'user', content: 'read' } : message,
+        ]);
+        expect(typeof request.fetcher).toBe(clientFetch ? 'function' : 'undefined');
+      },
+    );
 
     it('should make a POST request with the correct payload', async () => {
       const params: Partial<ChatStreamPayload> = {

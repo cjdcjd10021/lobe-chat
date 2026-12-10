@@ -1,9 +1,21 @@
 import type { AgentState } from '@lobechat/agent-runtime';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { initModelRuntimeFromDB } from '@/server/modules/ModelRuntime';
+import { resolveKimiPptxAttachments } from '@/server/services/file/resolveKimiPptxAttachments';
+
 import { RuntimeExecutorContext, createRuntimeExecutors } from '../RuntimeExecutors';
 
 // Mock dependencies
+const { listCards } = vi.hoisted(() => ({ listCards: vi.fn() }));
+vi.mock('@/database/models/aiModel', () => ({
+  AiModelModel: class {
+    getModelListByProviderId = listCards;
+  },
+}));
+vi.mock('@/server/services/file/resolveKimiPptxAttachments', () => ({
+  resolveKimiPptxAttachments: vi.fn(),
+}));
 vi.mock('@/server/modules/ModelRuntime', () => ({
   initModelRuntimeFromDB: vi.fn().mockResolvedValue({
     chat: vi.fn().mockResolvedValue({
@@ -118,6 +130,45 @@ describe('RuntimeExecutors', () => {
       usage: createMockUsage(),
       ...overrides,
     });
+
+    it.each([
+      ['user-123', 'kimi', 'k3.1-pro', true, true],
+      [undefined, 'kimi', 'k3.1-pro', true, false],
+      ['different-user', 'kimi', 'k3.1-pro', true, false],
+      ['user-123', 'kimi', 'k3.1-pro', false, false],
+      ['user-123', 'openai', 'k3.1-pro', true, false],
+    ] as const)(
+      'handles private slides for owner=%s and %s/%s with vision=%s',
+      async (attachmentUserId, provider, model, vision, expected) => {
+        const messages = [{ attachedPptxIds: ['deck'], content: 'read', role: 'user' as const }];
+        const resolved = [{ content: 'resolved', role: 'user' as const }];
+        vi.mocked(resolveKimiPptxAttachments).mockResolvedValue(resolved);
+        listCards.mockResolvedValue([{ abilities: { vision }, id: model }]);
+        const executors = createRuntimeExecutors({ ...ctx, attachmentUserId });
+        await executors.call_llm!(
+          {
+            payload: { messages, model, provider, tools: [] },
+            type: 'call_llm',
+          },
+          createMockState(),
+        );
+
+        const runtime = await vi.mocked(initModelRuntimeFromDB).mock.results.at(-1)!.value;
+        expect(runtime.chat).toHaveBeenCalledWith(
+          expect.objectContaining({
+            messages: expected ? resolved : [{ content: 'read', role: 'user' }],
+          }),
+          expect.anything(),
+        );
+        if (expected)
+          expect(resolveKimiPptxAttachments).toHaveBeenCalledWith(
+            messages,
+            ctx.serverDB,
+            'user-123',
+          );
+        else expect(resolveKimiPptxAttachments).not.toHaveBeenCalled();
+      },
+    );
 
     it('should pass parentId from payload.parentId to messageModel.create', async () => {
       const executors = createRuntimeExecutors(ctx);

@@ -37,6 +37,8 @@ interface UserMessageContentPartImage {
 export type UserMessageContentPart = UserMessageContentPartText | UserMessageContentPartImage;
 
 export interface OpenAIChatMessage {
+  /** Private attachment references for server processing. Remove before invoking a provider. */
+  attachedPptxIds?: string[];
   /**
    * @title Content
    * @description Message content

@@ -10,11 +10,18 @@ import { ToolNameResolver } from '@lobechat/context-engine';
 import { consumeStreamUntilDone } from '@lobechat/model-runtime';
 import { type ChatToolPayload, type MessageToolCall } from '@lobechat/types';
 import { serializePartsForStorage } from '@lobechat/utils';
+import {
+  getAttachedPptxIds,
+  isKimiPptxModel,
+  stripPptxAttachmentIds,
+} from '@lobechat/utils/kimiPptx';
 import debug from 'debug';
 
+import { AiModelModel } from '@/database/models/aiModel';
 import { type MessageModel } from '@/database/models/message';
 import { type LobeChatDatabase } from '@/database/type';
 import { initModelRuntimeFromDB } from '@/server/modules/ModelRuntime';
+import { resolveKimiPptxAttachments } from '@/server/services/file/resolveKimiPptxAttachments';
 import { type ToolExecutionService } from '@/server/services/toolExecution';
 
 import type { IStreamEventManager } from './types';
@@ -29,6 +36,7 @@ const TOOL_PRICING: Record<string, number> = {
 };
 
 export interface RuntimeExecutorContext {
+  attachmentUserId?: string;
   fileService?: any;
   messageModel: MessageModel;
   operationId: string;
@@ -127,9 +135,34 @@ export const createRuntimeExecutors = (
       // Initialize ModelRuntime (read user's keyVaults from database)
       const modelRuntime = await initModelRuntimeFromDB(ctx.serverDB, ctx.userId!, provider);
 
+      let messages = llmPayload.messages.map(stripPptxAttachmentIds);
+      if (
+        ctx.attachmentUserId &&
+        ctx.attachmentUserId === ctx.userId &&
+        isKimiPptxModel(provider, model) &&
+        llmPayload.messages.some(
+          (message) =>
+            message.role === 'user' &&
+            Array.isArray(message.attachedPptxIds) &&
+            message.attachedPptxIds.length > 0,
+        )
+      ) {
+        const cards = await new AiModelModel(
+          ctx.serverDB,
+          ctx.attachmentUserId,
+        ).getModelListByProviderId(provider);
+        if (cards.some((card) => card.id === model && card.abilities?.vision === true)) {
+          messages = await resolveKimiPptxAttachments(
+            llmPayload.messages,
+            ctx.serverDB,
+            ctx.attachmentUserId,
+          );
+        }
+      }
+
       // Construct ChatStreamPayload
       const chatPayload = {
-        messages: llmPayload.messages,
+        messages,
         model,
         tools,
       };
@@ -758,13 +791,24 @@ export const createRuntimeExecutors = (
     });
 
     // Convert DB messages to LLM format with id
-    newState.messages = latestMessages.map((msg: any) => ({
-      content: msg.content,
-      id: msg.id,
-      role: msg.role,
-      tool_call_id: msg.tool_call_id,
-      tool_calls: msg.tool_calls,
-    }));
+    newState.messages = latestMessages.map((msg: any) => {
+      const config = state.modelRuntimeConfig;
+      const attachedPptxIds =
+        ctx.attachmentUserId &&
+        msg.role === 'user' &&
+        config &&
+        isKimiPptxModel(config.provider, config.model)
+          ? getAttachedPptxIds(msg.fileList)
+          : [];
+      return {
+        ...(attachedPptxIds.length > 0 && { attachedPptxIds }),
+        content: msg.content,
+        id: msg.id,
+        role: msg.role,
+        tool_call_id: msg.tool_call_id,
+        tool_calls: msg.tool_calls,
+      };
+    });
 
     log(
       `[${operationLogId}][call_tools_batch] Refreshed ${newState.messages.length} messages from database`,

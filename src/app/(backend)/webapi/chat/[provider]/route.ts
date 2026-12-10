@@ -4,8 +4,10 @@ import {
   type ModelRuntime,
 } from '@lobechat/model-runtime';
 import { ChatErrorType } from '@lobechat/types';
+import { isKimiPptxModel, stripPptxAttachmentIds } from '@lobechat/utils/kimiPptx';
 
 import { checkAuth } from '@/app/(backend)/middleware/auth';
+import { AiModelModel } from '@/database/models/aiModel';
 import { createTraceOptions, initModelRuntimeFromDB } from '@/server/modules/ModelRuntime';
 import { FileService } from '@/server/services/file';
 import { type ChatStreamPayload } from '@/types/openai/chat';
@@ -20,7 +22,7 @@ import { inlineImageUrls } from './inlineImages';
 export const maxDuration = 300;
 
 export const POST = checkAuth(
-  async (req: Request, { params, userId, serverDB, createRuntime, jwtPayload }) => {
+  async (req: Request, { params, userId, verifiedUserId, serverDB, createRuntime, jwtPayload }) => {
     const provider = (await params)!.provider!;
 
     try {
@@ -37,6 +39,22 @@ export const POST = checkAuth(
       // ============  2. create chat completion   ============ //
 
       const data = (await req.json()) as ChatStreamPayload;
+
+      if (data.messages?.some((message) => 'attachedPptxIds' in message)) {
+        const canReadSlides =
+          verifiedUserId && verifiedUserId === userId && !createRuntime &&
+          isKimiPptxModel(provider, data.model);
+        const cards = canReadSlides
+          ? await new AiModelModel(serverDB, verifiedUserId).getModelListByProviderId(provider)
+          : [];
+        if (cards.some((card) => card.id === data.model && card.abilities?.vision === true)) {
+          const { resolveKimiPptxAttachments } =
+            await import('@/server/services/file/resolveKimiPptxAttachments');
+          data.messages = await resolveKimiPptxAttachments(data.messages, serverDB, userId);
+        } else {
+          data.messages = data.messages.map(stripPptxAttachmentIds);
+        }
+      }
 
       // Kimi Code only accepts base64-encoded images, inline remote URLs first
       if (provider === 'kimi' && data.messages) {
